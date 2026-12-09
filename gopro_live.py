@@ -49,8 +49,14 @@ def wifi_password() -> str:
 
 async def status(g: WirelessGoPro):
     """One livestream status query (live_stream_status, live_stream_error)."""
-    # timeout: on 2026-12-04 one query never returned and the whole script hung
-    d = (await asyncio.wait_for(g.ble_command.register_livestream_status(register=[]), timeout=5)).data
+    # A query can never return (2026-12-04, 2026-12-08). asyncio.wait_for() would hang too: it cancels
+    # and then waits for the cancel, which the SDK swallows. asyncio.wait() gives up without waiting.
+    task = asyncio.ensure_future(g.ble_command.register_livestream_status(register=[]))
+    done, _ = await asyncio.wait({task}, timeout=5)
+    if not done:
+        task.cancel()
+        raise asyncio.TimeoutError
+    d = task.result().data
     return sname(d.live_stream_status), d.live_stream_error
 
 

@@ -102,6 +102,42 @@ Options: `--resolution 12` (1080p; 7 = 720p, 4 = 480p, default 480p), `--fov 4` 
 `--bitrate 4000` (kbps), `--encode` (also record to SD; off by default), `--max-attempts N` (0 = forever).
 RTMP adds 1-3 s of delay; for low latency into code, USB webcam mode (`WiredGoPro`) is better.
 
+## 3a. Record the stream on the PC
+
+`gopro_record.sh` needs only `ffmpeg` (no Python environment). It reads from the local RTMP server, so the stream
+must be running (`gopro_live.py` or the phone).
+
+```bash
+./gopro_record.sh start     # background; you get the terminal back
+./gopro_record.sh status
+./gopro_record.sh stop      # closes the file cleanly
+```
+
+- One continuous file from start to stop: `~/cam_recordings/gopro/gopro_<date>_<time>.mp4` (no re-encoding).
+- Fragmented MP4: a crash or power loss leaves a playable file.
+- If the stream drops, it reconnects every 5 s and continues in a new file. Start order does not matter.
+- Override with `GOPRO_RTMP_URL`, `GOPRO_REC_DIR`.
+
+## 3b. Camera settings
+
+```bash
+.venv/bin/python gopro_settings.py --id 1234                    # common settings
+.venv/bin/python gopro_settings.py --id 1234 --all              # everything the camera reports
+.venv/bin/python gopro_settings.py --id 1234 options anti_flicker
+.venv/bin/python gopro_settings.py --id 1234 set auto_power_down=NEVER anti_flicker=PAL
+```
+
+Recommended for long indoor streams in Europe: `auto_power_down=NEVER`, `anti_flicker=PAL` (50 Hz; HERO13 offers
+NTSC/PAL, not NUM_50HZ). Allowed values depend on the model and other settings; use `options` to see them.
+Stream resolution, lens and bitrate are `gopro_live.py` flags, not camera settings.
+
+## 3c. Power
+
+Streams on battery stopped after 1.5-2 h each time (battery ~2 %). For long sessions run on a USB-C charger
+(18 W+ PD); GoPro says HERO11-13 can run [without the battery](https://gopro.com/en/us/shop/mounts-accessories/usb-pass-through-door/ADCOD-001.html)
+on external power (side door open, or the USB Pass-Through Door). After a power cut the camera stays off until
+someone presses the power button.
+
 ## 4. Troubleshooting (all seen 2026-12-04)
 
 | Symptom | Cause | Fix |
@@ -111,7 +147,7 @@ RTMP adds 1-3 s of delay; for low latency into code, USB webcam mode (`WiredGoPr
 | pip/import errors | Python 3.14 | venv with 3.11-3.13 |
 | Hangs at "joining Wi-Fi" | Camera still joined from an interrupted run | Script calls `release_network()` first |
 | Stuck in `CONFIG`, never `READY` | Camera did not finish the setup | Script times out (45 s) and retries |
-| A status query never returns | BLE response lost | Script: 5 s timeout per query, restarts after 3 misses |
+| Log stops after `camera: LIVE_STREAM_STATE_IDLE`, stream still arrives | Known bug: the script blocks inside the SDK, so its watchdog does not run and Ctrl-C may not work | Stream is fine; stop with `pkill -9 -f gopro_live.py`. A dropped stream is not restarted yet |
 | `LIVE_STREAM_ERROR_SD_CARD_FULL` | `--encode` on with a full card | Leave `--encode` off or empty the card |
 | MediaMTX `listen udp :8000: bind: address already in use` | Another MediaMTX already runs | Reuse it (`docker ps`) |
 | Cannot connect after a crash | PC still holds the BLE link | `bluetoothctl disconnect <MAC>` |
@@ -126,5 +162,7 @@ https://github.com/bluenviron/mediamtx
 | File | Purpose |
 | --- | --- |
 | `gopro_live.py` | Supervisor: BLE connect, Wi-Fi join, livestream start, watchdog, retries, clean stop |
+| `gopro_record.sh` | Record the stream to MP4 on the PC (start / stop / status) |
+| `gopro_settings.py` | Show and change camera settings over Bluetooth |
 | `patch_bluez.sh` | One-line fix to open-gopro's pairing for BlueZ >= 5.8x |
 | `requirements.txt` | Pinned `open-gopro` version that was tested |
