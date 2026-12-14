@@ -98,8 +98,13 @@ For agents: run it in the background; the stream lives only while the script run
 | Record on the PC | `ffmpeg -i rtmp://localhost/live/gopro -c copy gopro_$(date +%F_%H%M).mp4` |
 | Python frames | `cv2.VideoCapture("rtmp://localhost/live/gopro")` |
 
-Options: `--resolution 12` (1080p; 7 = 720p, 4 = 480p, default 480p), `--fov 4` (Linear; 0 Wide, 3 SuperView),
-`--bitrate 4000` (kbps), `--encode` (also record to SD; off by default), `--max-attempts N` (0 = forever).
+Options: `--resolution 12` (1080p, the default; 7 = 720p, 4 = 480p; the livestream maximum is 1080p), `--fov 4` (Linear; 0 Wide, 3 SuperView),
+`--bitrate 6000` (kbps, the default; about 2.7 GB per recorded hour), `--encode` (also record to SD; off by default), `--max-attempts N` (0 = forever).
+
+Watchdog: every `--poll-s` (10) seconds the script reads the stream back from the server with `ffprobe` (needs
+ffmpeg). No video for `--stall-s` (30) seconds -> it stops the camera's stream and starts it again. It reads
+`--url` unless `--check-url` says otherwise (for a remote server such as YouTube, point it at something readable or
+expect restarts). Camera status over BLE is only logged, because BLE calls can hang.
 RTMP adds 1-3 s of delay; for low latency into code, USB webcam mode (`WiredGoPro`) is better.
 
 ## 3a. Record the stream on the PC
@@ -147,7 +152,8 @@ someone presses the power button.
 | pip/import errors | Python 3.14 | venv with 3.11-3.13 |
 | Hangs at "joining Wi-Fi" | Camera still joined from an interrupted run | Script calls `release_network()` first |
 | Stuck in `CONFIG`, never `READY` | Camera did not finish the setup | Script times out (45 s) and retries |
-| Log stops after `camera: LIVE_STREAM_STATE_IDLE`, stream still arrives | Known bug: the script blocks inside the SDK, so its watchdog does not run and Ctrl-C may not work | Stream is fine; stop with `pkill -9 -f gopro_live.py`. A dropped stream is not restarted yet |
+| Log stops after `READY`, stream still arrives (old script versions) | A BLE call never returned (seen with the shutter command), so the watchdog never ran and Ctrl-C did nothing | Fixed 2026-12-10: every BLE call has a timeout and the watchdog checks the RTMP server. With an old copy: `pkill -9 -f gopro_live.py`, then stop the camera over BLE (shutter off, `release_network()`) |
+| Stream stopped hours in, camera still on (2026-12-10, on a charger) | Cause unknown (Wi-Fi drop likely) | The watchdog now restarts it after `--stall-s` seconds without video |
 | `LIVE_STREAM_ERROR_SD_CARD_FULL` | `--encode` on with a full card | Leave `--encode` off or empty the card |
 | MediaMTX `listen udp :8000: bind: address already in use` | Another MediaMTX already runs | Reuse it (`docker ps`) |
 | Cannot connect after a crash | PC still holds the BLE link | `bluetoothctl disconnect <MAC>` |
